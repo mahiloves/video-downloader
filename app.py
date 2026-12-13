@@ -132,6 +132,7 @@ def run_job(jid, url, mode, quality):
         "extractor_args": {"youtube": {"player_client": ["android", "tv"]}},
         "progress_hooks": [progress_hook(jid)],
     }
+    yt_chains = [["android"], ["tv"], ["android_vr"], ["mweb", "web_safari"]]
     if mode == "a":
         opts["format"] = "bestaudio/best"
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
@@ -139,9 +140,23 @@ def run_job(jid, url, mode, quality):
         q = quality or "720"
         opts["format"] = ("bestvideo[height<=%s][ext=mp4]+bestaudio[ext=m4a]/"
                           "best[height<=%s][ext=mp4]/best[height<=%s]/best") % (q, q, q)
+    last_err = None
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        chains = yt_chains if "youtube.com" in url or "youtu.be" in url else [None]
+        for chain in chains:
+            o = opts
+            if chain:
+                o = dict(opts)
+                o["extractor_args"] = {"youtube": {"player_client": chain}}
+            try:
+                with yt_dlp.YoutubeDL(o) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                break
+            except Exception as ex:
+                last_err = ex
+                continue
+        else:
+            raise last_err
         job["title"] = info.get("title") or "download"
         size = info.get("filesize") or info.get("filesize_approx") or 0
         if size and size > MAX_BYTES:
@@ -159,6 +174,8 @@ def run_job(jid, url, mode, quality):
             job["error"] = "ಈ ವಿಡಿಯೋ ಈಗ ಸರ್ವರ್ ಅನುಮತಿಸುತ್ತಿಲ್ಲ. ಸ್ವಲ್ಪ ಹೊತ್ತಿನ ನಂತರ ಪ್ರಯತ್ನಿಸಿ."
         elif "Private video" in msg or "login" in msg.lower() or "cookies" in msg.lower():
             job["error"] = "ಇದು ಖಾಸಗಿ ವಿಷಯ; ಲಾಗಿನ್ ಇಲ್ಲದೆ ಸಾಧ್ಯವಿಲ್ಲ."
+        elif "player response" in msg:
+            job["error"] = "ಯೂಟ್ಯೂಬ್ ಈಗ ಸರ್ವರ್ ಐಪಿಯನ್ನು ತಡೆದಿದೆ; ಸ್ವಲ್ಪ ಹೊತ್ತಿನ ನಂತರ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಇತರ ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಲಿಂಕ್ ಕೊಡಿ."
         else:
             job["error"] = "ಡೌನ್‌ಲೋಡ್ ಆಗಲಿಲ್ಲ: ಲಿಂಕ್ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಬೇರೆ ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಪ್ರಯತ್ನಿಸಿ."
         job["status"] = "error"
